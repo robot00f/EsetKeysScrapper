@@ -18,5 +18,3 @@ build_qt/
 /.dockerignore
 /.vs/
 /licenses.txt
-/github_token.txt
-/upload_assets.py
