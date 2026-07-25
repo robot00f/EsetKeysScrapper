@@ -2,3 +2,19 @@
 /data
 win-build/
 build_qt/
+
+# Ignore C++ files in Python fork (Keep local only)
+/CMakeLists.txt
+/Dockerfile
+/Makefile
+/build_linux.sh
+/dependencies/
+/main.cpp
+/main_qt.cpp
+/setup.bat
+/setup.sh
+/src/
+/windows-toolchain.cmake
+/.dockerignore
+/.vs/
+/licenses.txt
