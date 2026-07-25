@@ -84,7 +84,7 @@ class EsetKeysScrapper:
         )
         res.raise_for_status()
         self.email_token = res.json()["token"]
-        print(f"[+] Correo temporal creado: {self.email}")
+        print(f"[+] Temporary email created: {self.email}")
         
     def check_mail_inbox(self):
         headers = {"Authorization": f"Bearer {self.email_token}"}
@@ -153,14 +153,14 @@ class EsetKeysScrapper:
             json=payload
         )
         res.raise_for_status()
-        print("[+] Registro en ESET enviado. Esperando correo de confirmación...")
+        print("[+] ESET registration request sent. Waiting for confirmation email...")
 
     def confirm_eset_account(self, confirm_url):
         res = self.session.get(confirm_url, allow_redirects=True)
         res.raise_for_status()
         if "We are sorry" in res.text:
-            raise Exception("[-] Error al verificar la cuenta de ESET")
-        print("[+] Cuenta de ESET confirmada exitosamente.")
+            raise Exception("[-] ESET account verification failed")
+        print("[+] ESET account confirmed successfully.")
 
     def login_eset(self):
         headers = {
@@ -196,12 +196,12 @@ class EsetKeysScrapper:
         res_callback = self.session.get(redirect_url, headers=headers_redirect, allow_redirects=False)
         location = res_callback.headers.get("Location") or res_callback.headers.get("location")
         if not location:
-            raise Exception("[-] No se encontró la cabecera Location para el callback de OAuth")
+            raise Exception("[-] Location header not found for OAuth callback")
         
         # Extract code parameter
         match = re.search(r"code=([^&]+)", location)
         if not match:
-            raise Exception("[-] No se pudo extraer el código de autorización de la URL de callback")
+            raise Exception("[-] Could not extract authorization code from callback URL")
         code = match.group(1)
         
         # Obtain access token
@@ -222,7 +222,7 @@ class EsetKeysScrapper:
         )
         res_token.raise_for_status()
         self.eset_token = res_token.json()["access_token"]
-        print("[+] Logeado exitosamente. Token JWT de ESET obtenido.")
+        print("[+] Logged in successfully. ESET JWT token obtained.")
 
     def activate_trial_license(self):
         headers = {
@@ -240,7 +240,7 @@ class EsetKeysScrapper:
             json={"productCode": "148"}
         )
         res.raise_for_status()
-        print("[+] Licencia de prueba activada correctamente.")
+        print("[+] Trial license activated successfully.")
 
     def get_license_keys(self):
         headers = {
@@ -251,11 +251,11 @@ class EsetKeysScrapper:
         res.raise_for_status()
         licenses = res.json()
         if not licenses:
-            raise Exception("[-] No se encontraron licencias en la cuenta")
+            raise Exception("[-] No licenses found in this account")
         
         license_key = licenses[0]["licenseKey"]
-        print(f"\n[!] LICENCIA OBTENIDA: {license_key}")
-        print("[*] Compatible con: ESET HOME Security Premium / ESET Internet Security")
+        print(f"\n[!] LICENSE OBTAINED: {license_key}")
+        print("[*] Compatible with: ESET HOME Security Premium / ESET Internet Security")
         return license_key
 
 
@@ -273,14 +273,14 @@ def main():
         # 3. Wait and read confirmation email
         confirm_url = None
         for i in range(15):
-            print(f"[*] Buscando correo de confirmación (Intento {i+1}/15)...")
+            print(f"[*] Checking confirmation email (Attempt {i+1}/15)...")
             confirm_url = scrapper.check_mail_inbox()
             if confirm_url:
                 break
             time.sleep(5)
             
         if not confirm_url:
-            print("[-] Excedido el tiempo de espera para el correo de confirmación.")
+            print("[-] Exceeded wait time for confirmation email.")
             sys.exit(1)
             
         # 4. Confirm Eset Account
@@ -298,7 +298,7 @@ def main():
         # Save to file
         with open("licenses.txt", "a") as f:
             f.write(f"{scrapper.email} -> {license_key}\n")
-        print("[+] Licencia guardada en licenses.txt")
+        print("[+] License saved to licenses.txt")
         
     except Exception as e:
         import traceback
