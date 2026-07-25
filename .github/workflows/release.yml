@@ -1,0 +1,37 @@
+name: Create Release and Upload Assets
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Package Assets
+        run: |
+          # Create zip archive
+          zip -r eset_scraper_${{ github.ref_name }}.zip eset_scraper.py requirements.txt README.md LICENSE.txt
+          
+          # Create tar.gz archive
+          tar -cvzf eset_scraper_${{ github.ref_name }}.tar.gz eset_scraper.py requirements.txt README.md LICENSE.txt
+
+      - name: Create GitHub Release and Upload Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            eset_scraper_${{ github.ref_name }}.zip
+            eset_scraper_${{ github.ref_name }}.tar.gz
+          name: Release ${{ github.ref_name }}
+          body: "Official release of EsetKeysScrapper (Python Version) - ${{ github.ref_name }}"
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
