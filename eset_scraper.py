@@ -6,6 +6,7 @@ import string
 import hashlib
 import base64
 import requests
+from curl_cffi import requests as creq
 
 ESET_PASSWORD = "rula123123123R"
 BROWSER_FINGERPRINT = "593b2e9b81d07f79a98bb130b99bdc80"
@@ -26,10 +27,15 @@ def sha256_base64url(s: str) -> str:
 
 class EsetKeysScrapper:
     def __init__(self, proxy=None):
-        self.session = requests.Session()
+        self.session = creq.Session(impersonate="firefox133")
+        self.mail_session = requests.Session()
         self.proxy = proxy
         if proxy:
             self.session.proxies = {
+                "http": proxy,
+                "https": proxy
+            }
+            self.mail_session.proxies = {
                 "http": proxy,
                 "https": proxy
             }
@@ -62,7 +68,7 @@ class EsetKeysScrapper:
 
     def create_temp_mail(self):
         # 1. Get Domains
-        res = self.session.get(f"{API_MAIL_TM}/domains")
+        res = self.mail_session.get(f"{API_MAIL_TM}/domains")
         res.raise_for_status()
         domain = res.json()["hydra:member"][0]["domain"]
         
@@ -71,14 +77,14 @@ class EsetKeysScrapper:
         self.email = f"{username}@{domain}"
         mail_password = "EsetKeysPassword123"
         
-        res = self.session.post(
+        res = self.mail_session.post(
             f"{API_MAIL_TM}/accounts",
             json={"address": self.email, "password": mail_password}
         )
         res.raise_for_status()
         
         # 3. Get JWT Token for Mail
-        res = self.session.post(
+        res = self.mail_session.post(
             f"{API_MAIL_TM}/token",
             json={"address": self.email, "password": mail_password}
         )
@@ -88,7 +94,7 @@ class EsetKeysScrapper:
         
     def check_mail_inbox(self):
         headers = {"Authorization": f"Bearer {self.email_token}"}
-        res = self.session.get(f"{API_MAIL_TM}/messages?page=1", headers=headers)
+        res = self.mail_session.get(f"{API_MAIL_TM}/messages?page=1", headers=headers)
         res.raise_for_status()
         data = res.json()
         messages = data.get("hydra:member", [])
@@ -96,7 +102,7 @@ class EsetKeysScrapper:
             subject = msg.get("subject", "")
             if msg["from"]["address"] == "info@product.eset.com" and (subject == "Account confirmation" or subject == "Confirmación de la cuenta"):
                 # Get full message content
-                msg_detail = self.session.get(f"{API_MAIL_TM}/messages/{msg['id']}", headers=headers)
+                msg_detail = self.mail_session.get(f"{API_MAIL_TM}/messages/{msg['id']}", headers=headers)
                 msg_detail.raise_for_status()
                 detail_json = msg_detail.json()
                 body = detail_json.get("text") or detail_json.get("html", [""])[0] or detail_json.get("intro", "")
