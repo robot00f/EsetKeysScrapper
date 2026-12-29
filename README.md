@@ -14,25 +14,46 @@ EsetKeysScrapper is a tool designed to automate the process of creating ESET HOM
 
 ## Key Improvements in this Python Version
 
-This port introduces several architectural improvements and bug fixes over the original C++ codebase:
+This port introduces several fixes and improvements over the original C++ codebase:
 
-1. **Base64 Email Decoding:** Fixes the issue where the Mail.tm API delivers confirmation emails encoded in Base64, which previously caused C++ parser timeouts.
-2. **Localization and Spanish Language Support:** Pre-configured for registration routing (specifically targeting Argentina/South America) and detects confirmation emails in both English (`Account confirmation`) and Spanish (`Confirmación de la cuenta`).
-3. **Robust Regex Parser:** Extracts the verification URL seamlessly regardless of layout updates or HTML button wrappers.
-4. **No Compilation Required:** Skip setting up CMake, compilers (like MinGW), or large GUI engines like Qt6. Run it directly as a simple Python script.
+1. **Emailnator (Real Gmail) Integration:** Uses [Emailnator](https://www.emailnator.com) to generate real `@gmail.com` addresses (Gmail dot variants). ESET rejects or restricts many disposable-mail domains for free trials, while real Gmail addresses are accepted.
+2. **No API Key Required:** Emailnator is used through its public web JSON endpoints (`/api/generate-email`, `/api/message-list`, `/api/message/{id}`). No account, cookies, or API key are needed.
+3. **Base64 / HTML Email Decoding:** Confirmation emails are decoded whether they arrive as raw base64 MIME bodies or HTML, preventing parser timeouts and broken links.
+4. **Localization and Spanish Language Support:** Pre-configured for registration with country `12` (Argentina) and detects confirmation emails in both English (`Account confirmation`) and Spanish (`Confirmación de la cuenta`).
+5. **Robust Link Parser:** Extracts the `login.eset.com` confirmation URL cleanly regardless of layout changes, HTML entities, JSON escaping, or button wrappers.
+6. **No Compilation Required:** Skip setting up CMake, compilers (like MinGW), or large GUI engines like Qt6. Run it directly as a simple Python script.
 
 ---
 
-## Getting Started
+## How It Works
 
-Follow these steps to run the scrapper on your local machine.
+1. Generates a temporary real Gmail address via Emailnator.
+2. Registers a new ESET HOME account using PKCE OAuth parameters and a browser fingerprint.
+3. Polls the Emailnator inbox until the ESET confirmation email arrives.
+4. Confirms the ESET account using the extracted verification link.
+5. Logs in through the OAuth authorization-code flow and obtains an ESET JWT access token.
+6. Activates the free trial license (`productCode: 148`).
+7. Retrieves the license key from `GetAll` and saves it to `licenses.txt` as:
 
-### Prerequisites
+   ```
+   email@gmail.com -> XXXX-XXXX-XXXX-XXXX-XXXX
+   ```
 
-* **Python 3.8 or higher** installed.
-* The `requests` library.
+---
 
-### Installation & Usage
+## Requirements
+
+* **Python 3.8 or higher**
+* Dependencies listed in `requirements.txt`:
+  * `requests`
+  * `curl_cffi`
+  * `certifi`
+
+> TLS impersonation is handled by `curl_cffi` (`impersonate="firefox133"`), so no external browser is needed.
+
+---
+
+## Installation & Usage
 
 1. Clone this repository:
    ```bash
@@ -50,7 +71,15 @@ Follow these steps to run the scrapper on your local machine.
    python eset_scraper.py
    ```
 
-4. The script will automatically create a temporary email address via **Mail.tm**, wait for the activation email, confirm the account registration, activate the trial subscription, and save the extracted key into a file called `licenses.txt`.
+4. The script will create a Gmail address via **Emailnator**, wait for the confirmation email, confirm the account, activate the trial subscription, and save the extracted key to `licenses.txt`.
+
+---
+
+## Notes
+
+* A proxy is still supported at the class level if needed (`EsetKeysScrapper(proxy="http://host:port")`), but it is not required and no CLI/proxy environment handling is added.
+* Emailnator inboxes are public and recycled, so the script filters messages by timestamp, sender (`eset.com`), and subject to use the freshly received ESET confirmation.
+* If `licenses.txt` does not exist, it will be created automatically in the current working directory.
 
 ---
 
