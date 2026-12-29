@@ -5,12 +5,13 @@ import random
 import string
 import hashlib
 import base64
+import html
 import requests
 from curl_cffi import requests as creq
 
 ESET_PASSWORD = "rula123123123R"
 BROWSER_FINGERPRINT = "593b2e9b81d07f79a98bb130b99bdc80"
-API_MAIL_TM = "https://api.mail.tm"
+API_EMAILNATOR = "https://www.emailnator.com"
 
 def generate_random_string(length=56, include_special=True):
     chars = string.ascii_letters + string.digits
@@ -63,66 +64,84 @@ class EsetKeysScrapper:
         self.return_url = f"/connect/authorize/callback?{self.auth_url_params}"
         
         self.email = None
-        self.email_token = None
+        self.emailnator_since = 0
         self.eset_token = None
 
+    def _emailnator_headers(self):
+        return {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/plain, */*",
+            "Origin": API_EMAILNATOR,
+            "Referer": API_EMAILNATOR + "/",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        }
+
     def create_temp_mail(self):
-        # 1. Get Domains
-        res = self.mail_session.get(f"{API_MAIL_TM}/domains")
-        res.raise_for_status()
-        domain = res.json()["hydra:member"][0]["domain"]
-        
-        # 2. Create Account
-        username = generate_random_string(10, False).lower()
-        self.email = f"{username}@{domain}"
-        mail_password = "EsetKeysPassword123"
-        
+        # Emailnator gives real @gmail.com addresses (dot variants), accepted by ESET trials.
         res = self.mail_session.post(
-            f"{API_MAIL_TM}/accounts",
-            json={"address": self.email, "password": mail_password}
+            f"{API_EMAILNATOR}/api/generate-email",
+            headers=self._emailnator_headers(),
+            json={"ids": [3]},  # 3 = Gmail dot variant
+            timeout=30
         )
-        res.raise_for_status()
-        
-        # 3. Get JWT Token for Mail
-        res = self.mail_session.post(
-            f"{API_MAIL_TM}/token",
-            json={"address": self.email, "password": mail_password}
-        )
-        res.raise_for_status()
-        self.email_token = res.json()["token"]
-        print(f"[+] Temporary email created: {self.email}")
-        
-    def check_mail_inbox(self):
-        headers = {"Authorization": f"Bearer {self.email_token}"}
-        res = self.mail_session.get(f"{API_MAIL_TM}/messages?page=1", headers=headers)
         res.raise_for_status()
         data = res.json()
-        messages = data.get("hydra:member", [])
+        if data.get("status") != "success" or not data.get("email"):
+            raise Exception(f"Emailnator error: {data}")
+        self.emailnator_since = int(time.time()) - 10
+        self.email = data["email"]
+        print(f"[+] Temporary email created: {self.email}")
+
+    def _extract_confirm_url(self, body):
+        if not body:
+            return None
+        if isinstance(body, list):
+            body = "\n".join(str(x) for x in body)
+        body = html.unescape(body)
+        try:
+            clean_body = body.strip().replace("\r\n", "").replace("\n", "")
+            decoded_bytes = base64.b64decode(clean_body, validate=True)
+            body = decoded_bytes.decode("utf-8", errors="ignore")
+        except Exception:
+            pass
+        match = re.search(r"https://login\.eset\.com/[^\s\"'<>\]\)\\]+", body)
+        if match:
+            return match.group(0).rstrip("]").rstrip(")").rstrip("\\")
+        return None
+
+    def check_mail_inbox(self):
+        res = self.mail_session.post(
+            f"{API_EMAILNATOR}/api/message-list",
+            headers=self._emailnator_headers(),
+            json={"email": self.email, "limit": 20},
+            timeout=30
+        )
+        if res.status_code == 503:
+            return None  # transient "temporarily unavailable"
+        res.raise_for_status()
+        messages = res.json().get("messages") or []
         for msg in messages:
-            subject = msg.get("subject", "")
-            if msg["from"]["address"] == "info@product.eset.com" and (subject == "Account confirmation" or subject == "Confirmación de la cuenta"):
-                # Get full message content
-                msg_detail = self.mail_session.get(f"{API_MAIL_TM}/messages/{msg['id']}", headers=headers)
-                msg_detail.raise_for_status()
-                detail_json = msg_detail.json()
-                body = detail_json.get("text") or detail_json.get("html", [""])[0] or detail_json.get("intro", "")
-                
-                # Check if content is base64 encoded (often wraps HTML or raw parts in mail.tm API)
-                # Eset mails encoded as base64 might start with PCFET0NU or look base64-like
-                try:
-                    # Clean up spaces/newlines and check if it parses as base64
-                    clean_body = body.strip().replace("\r\n", "").replace("\n", "")
-                    decoded_bytes = base64.b64decode(clean_body, validate=True)
-                    body = decoded_bytes.decode("utf-8", errors="ignore")
-                except Exception:
-                    pass  # Keep original if it fails to decode as strict Base64
-                
-                # Extract link inside brackets or standard URL
-                match = re.search(r"https://login\.eset\.com/[^\s\"'<>\]\)]+", body)
-                if match:
-                    # Remove trailing bracket/parenthesis if regex accidentally captured them
-                    url = match.group(0).rstrip("]").rstrip(")")
-                    return url
+            ts = msg.get("timestamp") or 0
+            if ts and ts < self.emailnator_since:
+                continue
+            sender = html.unescape(str(msg.get("from") or ""))
+            subject = html.unescape(str(msg.get("subject") or "")).strip()
+            if "eset.com" not in sender.lower():
+                continue
+            if subject not in ("Account confirmation", "Confirmación de la cuenta"):
+                continue
+            detail = self.mail_session.get(
+                f"{API_EMAILNATOR}/api/message/{msg['id']}",
+                headers=self._emailnator_headers(),
+                timeout=30
+            )
+            if not detail.ok:
+                continue
+            body = detail.text.replace("\\/", "/")
+            url = self._extract_confirm_url(body)
+            if url:
+                return url
         return None
 
     def create_eset_account(self):
@@ -147,7 +166,7 @@ class EsetKeysScrapper:
             "wantReceiveNews": False,
             "password": ESET_PASSWORD,
             "email": self.email,
-            "selectedCountry": "10",  # Argentina
+            "selectedCountry": "12",  # Argentina
             "agreeWithTerms": True,
             "taskId": "",
             "returnUrl": self.return_url,
